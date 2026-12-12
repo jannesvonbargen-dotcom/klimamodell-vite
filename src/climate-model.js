@@ -1,3 +1,5 @@
+import { stripeColor } from './stripes.js';
+
 // Interaktives Klimamodell – reale Keeling-Daten + Faktor-Prognose.
 // initClimateModel(root) verdrahtet das Widget innerhalb des übergebenen Elements.
 
@@ -46,102 +48,130 @@ export function initClimateModel(root) {
     return null;
   }
 
+  // ===== Darstellung (ab hier nur Aussehen, keine Rechnung) =====
   const canvas = root.querySelector('.km-chart');
   const ctx = canvas.getContext('2d');
+  const stripesCanvas = root.querySelector('.km-stripes');
+  const FONT = '"IBM Plex Sans", -apple-system, "Helvetica Neue", Arial, sans-serif';
+  const FONT_C = '"IBM Plex Sans Condensed", "IBM Plex Sans", -apple-system, Arial, sans-serif';
+  const C = {
+    ink: '#13302c', muted: '#64756f', grid: '#e3e9e7', axis: '#b7c4c0',
+    hist: '#13302c', paris: '#b9652f', teal: '#0b6b5f',
+  };
   function farbeFuer(f) {
-    if (f <= 0.99) return { c: '#2e8b3d', name: 'Prognose niedrig' };
-    if (f < KEELING) return { c: '#00786a', name: 'Prognose mittel' };
-    if (f <= 1.004) return { c: '#e8a020', name: 'Prognose mittelhoch' };
-    return { c: '#d62728', name: 'Prognose hoch' };
+    if (f <= 0.99) return { c: '#2f7d4f', name: 'Prognose niedrig' };
+    if (f < KEELING) return { c: '#0b6b5f', name: 'Prognose mittel' };
+    if (f <= 1.004) return { c: '#c27c12', name: 'Prognose mittelhoch' };
+    return { c: '#b3322b', name: 'Prognose hoch' };
   }
+  const fmt = (v, d) => v.toFixed(d).replace('.', ',');
+
+  // gemeinsame Geometrie, damit Diagramm und Streifen exakt übereinander stehen
+  let geo = null;
 
   function zeichne(res, faktor, massnahmenJahr) {
     const dpr = window.devicePixelRatio || 1;
     const cssW = canvas.parentElement.clientWidth;
-    const cssH = Math.max(300, Math.min(520, cssW * 0.6));
+    const cssH = Math.max(280, Math.min(460, cssW * 0.56));
     canvas.width = cssW * dpr; canvas.height = cssH * dpr;
     canvas.style.height = cssH + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    const padL = 52, padR = 16, padT = 40, padB = 46;
+    const padL = 40, padR = 22, padT = 18, padB = 30;
     const x0 = padL, x1 = cssW - padR, y0 = cssH - padB, y1 = padT;
     const jahrMin = HIST_START, jahrMax = ENDJAHR, tMin = 0;
     const tMax = Math.ceil(Math.max(...res.warming, PARIS_20) * 2) / 2 + 0.25;
     const sx = j => x0 + (j - jahrMin) / (jahrMax - jahrMin) * (x1 - x0);
     const sy = v => y0 - (v - tMin) / (tMax - tMin) * (y0 - y1);
+    geo = { x0, x1, step: (x1 - x0) / (jahrMax - jahrMin) };
 
-    ctx.fillStyle = '#003936'; ctx.font = "600 15px Poppins, Helvetica, Arial, sans-serif";
-    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    ctx.fillText('Anthropogene Erwärmung seit der Industrialisierung [°C]', (x0 + x1) / 2, 22);
+    // Hintergrund des Prognosebereichs, ganz zart
+    ctx.fillStyle = '#f3f6f5';
+    ctx.fillRect(sx(LAST_REAL), y1, x1 - sx(LAST_REAL), y0 - y1);
 
-    ctx.strokeStyle = '#adb5bd'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x0, y0); ctx.lineTo(x1, y0); ctx.stroke();
-
-    ctx.font = '12px Inter, Helvetica, Arial, sans-serif';
+    // horizontale Gitterlinien + Werte
+    ctx.font = `500 12px ${FONT_C}`;
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     const yStep = (tMax - tMin) > 6 ? 1 : 0.5;
     for (let v = 0; v <= tMax + 1e-9; v += yStep) {
-      const y = sy(v);
-      ctx.strokeStyle = '#dee2e6'; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-      ctx.fillStyle = '#6c757d'; ctx.fillText(v.toFixed(1), x0 - 8, y);
+      const y = Math.round(sy(v)) + 0.5;
+      ctx.strokeStyle = v === 0 ? C.axis : C.grid; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+      ctx.fillStyle = C.muted; ctx.fillText(fmt(v, 1), x0 - 8, y);
     }
+    // Jahreszahlen
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     for (let j = 1960; j <= jahrMax; j += 20) {
-      const x = sx(j);
-      ctx.strokeStyle = '#adb5bd'; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + 4); ctx.stroke();
-      ctx.fillStyle = '#6c757d'; ctx.fillText(j, x, y0 + 7);
+      const x = Math.round(sx(j)) + 0.5;
+      ctx.strokeStyle = C.axis; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + 4); ctx.stroke();
+      ctx.fillStyle = C.muted; ctx.fillText(j, x, y0 + 8);
     }
-    ctx.fillStyle = '#6c757d'; ctx.font = '13px Inter, Helvetica, Arial, sans-serif';
-    ctx.fillText('Jahr', (x0 + x1) / 2, y0 + 26);
 
-    [[PARIS_15, '1,5 °C (Paris)'], [PARIS_20, '2 °C']].forEach(([v, label]) => {
-      const y = sy(v);
-      ctx.strokeStyle = '#c4926a'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    // Pariser Schwellen
+    [[PARIS_15, '1,5 °C Paris-Ziel'], [PARIS_20, '2 °C']].forEach(([v, label]) => {
+      const y = Math.round(sy(v)) + 0.5;
+      ctx.strokeStyle = C.paris; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
       ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#b07a4e'; ctx.font = '11px Inter, sans-serif';
-      ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-      ctx.fillText(label, x1 - 2, y - 2);
+      ctx.fillStyle = C.paris; ctx.font = `600 12px ${FONT_C}`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText(label, x0 + 8, y - 3);
     });
 
     function vMarker(jahr, label, color) {
-      const x = sx(jahr);
-      ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
-      ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, y0); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = color; ctx.font = '10px Inter, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      ctx.fillText(label, x, y1 + 2);
+      const x = Math.round(sx(jahr)) + 0.5;
+      ctx.strokeStyle = color; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, y0); ctx.stroke();
+      ctx.fillStyle = color; ctx.font = `500 12px ${FONT_C}`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText(label, x + 5, y1 + 2);
     }
-    vMarker(LAST_REAL, 'Prognose →', '#adb5bd');
-    if (massnahmenJahr > LAST_REAL + 1) vMarker(massnahmenJahr, 'Maßnahmen', '#00786a');
+    vMarker(LAST_REAL, 'Prognose', C.axis);
+    if (massnahmenJahr > LAST_REAL + 1) vMarker(massnahmenJahr, 'Maßnahmen ab ' + massnahmenJahr, C.teal);
 
     function segment(a, b, color, width) {
       ctx.strokeStyle = color; ctx.lineWidth = width;
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.beginPath();
       for (let i = a; i <= b; i++) { const x = sx(res.jahre[i]), y = sy(res.warming[i]); i === a ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
       ctx.stroke();
     }
     const splitIdx = LAST_REAL - HIST_START;
     const sz = farbeFuer(faktor);
-    segment(0, splitIdx, '#003936', 2.2);
-    segment(splitIdx, res.jahre.length - 1, sz.c, 2.4);
+    segment(0, splitIdx, C.hist, 2.5);
+    segment(splitIdx, res.jahre.length - 1, sz.c, 3);
 
-    const lx = x0 + 12, ly = y1 + 14;
-    const eintraege = [
-      { c: '#003936', t: 'Keeling-Messdaten 1958–2025' },
-      { c: sz.c, t: sz.name + ' (Faktor ' + faktor.toFixed(4) + ')' },
-    ];
-    ctx.save();
-    ctx.fillStyle = '#fff'; ctx.globalAlpha = .88;
-    ctx.fillRect(lx - 6, ly - 6, 236, eintraege.length * 20 + 6);
-    ctx.globalAlpha = 1; ctx.strokeStyle = '#dee2e6'; ctx.strokeRect(lx - 6, ly - 6, 236, eintraege.length * 20 + 6);
-    ctx.restore();
-    ctx.font = '12px Inter, sans-serif'; ctx.textBaseline = 'middle';
-    eintraege.forEach((e, i) => {
-      const yy = ly + 8 + i * 20;
-      ctx.strokeStyle = e.c; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(lx, yy); ctx.lineTo(lx + 26, yy); ctx.stroke();
-      ctx.fillStyle = '#212529'; ctx.textAlign = 'left'; ctx.fillText(e.t, lx + 32, yy);
+    // Endpunkt 2100 mit Wert
+    const last = res.jahre.length - 1;
+    const ex = sx(res.jahre[last]), ey = sy(res.warming[last]);
+    ctx.fillStyle = sz.c;
+    ctx.beginPath(); ctx.arc(ex, ey, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    const lbl = fmt(res.warming[last], 1) + ' °C';
+    const ly = Math.max(y1 + 16, ey - 8);
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText(lbl, ex - 8, ly);
+    ctx.fillText(lbl, ex - 8, ly);
+
+    return sz;
+  }
+
+  function zeichneStreifen(res) {
+    if (!stripesCanvas || !geo) return;
+    // eine Spalte je Jahr, ausgerichtet an der Jahresachse des Diagramms
+    const vals = res.warming;
+    const dpr = window.devicePixelRatio || 1;
+    const w = stripesCanvas.parentElement.clientWidth, h = 30;
+    stripesCanvas.width = w * dpr; stripesCanvas.height = h * dpr;
+    stripesCanvas.style.height = h + 'px';
+    const sctx = stripesCanvas.getContext('2d');
+    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sctx.clearRect(0, 0, w, h);
+    const step = (geo.x1 - geo.x0) / (vals.length - 1);
+    vals.forEach((v, i) => {
+      sctx.fillStyle = stripeColor(v);
+      const x = geo.x0 + (i - 0.5) * step;
+      sctx.fillRect(Math.max(geo.x0, x), 0, step + 0.6, h);
     });
   }
 
@@ -151,17 +181,23 @@ export function initClimateModel(root) {
   const yearSlider = root.querySelector('.km-year');
   const yearVal = root.querySelector('.km-yearVal');
   const readout = root.querySelector('.km-readout');
+  const legendSwatch = root.querySelector('.km-legend-prog i');
+  const legendText = root.querySelector('.km-legend-prog span');
+  const out2100 = root.querySelector('.km-out-2100');
+  const outPpm = root.querySelector('.km-out-ppm');
+  const out15 = root.querySelector('.km-out-15');
   let aktFaktor = KEELING, aktJahr = 2026;
 
   function aktualisiere() {
     let faktor = Math.round(parseFloat(slider.value) * 1e6) / 1e6;
     aktFaktor = faktor; aktJahr = parseInt(yearSlider.value, 10);
-    factorVal.textContent = faktor.toFixed(4);
+    factorVal.textContent = fmt(faktor, 4);
     numFactor.value = faktor.toFixed(4);
     yearVal.textContent = aktJahr;
 
     const res = simuliere(faktor, aktJahr);
-    zeichne(res, faktor, aktJahr);
+    const sz = zeichne(res, faktor, aktJahr);
+    zeichneStreifen(res);
 
     const pct = (faktor - 1) * 100;
     let zustand = 'Keeling-Trend';
@@ -171,10 +207,18 @@ export function initClimateModel(root) {
     const ppm2100 = res.ppm[res.ppm.length - 1];
     const massnahmeTxt = aktJahr <= LAST_REAL + 1 ? 'ab sofort' : 'ab ' + aktJahr;
 
-    readout.innerHTML =
-      'Faktor <b>' + faktor.toFixed(4) + '</b> (' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + ' %/Jahr, ' + zustand + '), wirksam ' + massnahmeTxt + '. ' +
-      '2100: <b>' + erw2100.toFixed(2) + ' °C</b> über vorindustriell, CO₂ ≈ <b>' + Math.round(ppm2100) + ' ppm</b>. ' +
-      (j15 ? '1,5 °C erreicht: <b>' + j15 + '</b>.' : '1,5 °C wird bis 2100 nicht erreicht.');
+    out2100.textContent = fmt(erw2100, 2) + ' °C';
+    out2100.style.color = sz.c;
+    outPpm.textContent = Math.round(ppm2100) + ' ppm';
+    out15.textContent = j15 ? String(j15) : 'nicht bis 2100';
+    legendSwatch.style.background = sz.c;
+    legendText.textContent = sz.name + ', Faktor ' + fmt(faktor, 4);
+    readout.textContent =
+      (pct >= 0 ? '+' : '') + fmt(pct, 2) + ' % pro Jahr (' + zustand + '), wirksam ' + massnahmeTxt + '.';
+    canvas.setAttribute('aria-label',
+      'Diagramm der Erwärmung 1958 bis 2100. Faktor ' + fmt(faktor, 4) + ', wirksam ' + massnahmeTxt +
+      '. Erwärmung 2100: ' + fmt(erw2100, 2) + ' Grad, CO₂ etwa ' + Math.round(ppm2100) + ' ppm. ' +
+      (j15 ? '1,5 Grad erreicht ' + j15 + '.' : '1,5 Grad werden bis 2100 nicht erreicht.'));
   }
 
   slider.addEventListener('input', aktualisiere);
@@ -184,7 +228,13 @@ export function initClimateModel(root) {
     if (!isNaN(v)) { slider.value = Math.min(slider.max, Math.max(slider.min, v)); aktualisiere(); }
   });
   root.querySelector('.km-keelingBtn').addEventListener('click', () => { slider.value = KEELING; aktualisiere(); });
-  window.addEventListener('resize', () => zeichne(simuliere(aktFaktor, aktJahr), aktFaktor, aktJahr));
+  let rz = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(rz);
+    rz = requestAnimationFrame(() => { const r = simuliere(aktFaktor, aktJahr); zeichne(r, aktFaktor, aktJahr); zeichneStreifen(r); });
+  });
 
   aktualisiere();
+  // Schriften können nach dem ersten Zeichnen nachladen: dann einmal neu zeichnen
+  if (document.fonts) document.fonts.ready.then(aktualisiere);
 }
